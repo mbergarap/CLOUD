@@ -29,9 +29,9 @@ variable "target_group_suffix" {
   type        = string
 }
 
-# RECIBE LOS IDENTIFICADORES DE LAS INSTANCIAS K3S QUE SERAN MONITOREADAS.
-variable "instance_ids" {
-  description = "Identificadores de las tres instancias K3s."
+# RECIBE LOS NOMBRES DE LOS GRUPOS DE AUTO SCALING DE LOS NODOS K3S QUE SERAN MONITOREADOS.
+variable "asg_names" {
+  description = "Nombres de los tres grupos de Auto Scaling de los nodos K3s."
   type        = list(string)
 }
 
@@ -39,11 +39,4 @@ variable "instance_ids" {
 variable "log_group" {
   description = "Grupo de CloudWatch Logs de los nodos."
   type        = string
-}
-
-# PERMITE HABILITAR O DESHABILITAR LA RECUPERACION AUTOMATICA DE INSTANCIAS EC2.
-variable "habilitar_recuperacion_ec2" {
-  description = "Recupera la instancia automaticamente ante fallo del sistema (StatusCheckFailed_System)."
-  type        = bool
-  default     = true
 }

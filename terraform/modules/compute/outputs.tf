@@ -1,7 +1,6 @@
-
-# MUESTRA LOS IDENTIFICADORES DE LAS INSTANCIAS EC2 DEL CLÚSTER K3S.
-output "instance_ids" {
-  value = concat([aws_instance.primary.id], aws_instance.secondary[*].id)
+# MUESTRA LOS NOMBRES DE LOS GRUPOS DE AUTO SCALING DE LOS NODOS K3S.
+output "asg_names" {
+  value = aws_autoscaling_group.k3s[*].name
 }
 
 # MUESTRA LA DIRECCIÓN DNS DEL BALANCEADOR DE CARGA.

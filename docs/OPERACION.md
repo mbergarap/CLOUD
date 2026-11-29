@@ -38,7 +38,6 @@ Todas las variables tienen reglas de validación: Terraform rechaza el `plan` co
 | `tipo_instancia` | `t3.medium` | Tipo de EC2 |
 | `version_k3s` | `v1.37.2+k3s1` | Versión de K3s (vacío = última) |
 | `dias_retencion_logs` | `14` | Retención de logs |
-| `habilitar_recuperacion_ec2` | `false` | Recuperación automática de EC2 (activar solo si AWS Academy lo permite) |
 
 > Los scripts de `pruebas/` buscan recursos con el prefijo `isc-obligatorio`: si se cambia `nombre_proyecto`, ajustarlos también.
 
@@ -49,6 +48,7 @@ Todas las variables tienen reglas de validación: Terraform rechaza el `plan` co
 ## Comandos útiles
 
 ```bash
+aws ec2 describe-instances --region us-east-1 --filters "Name=tag:Componente,Values=k3s" "Name=instance-state-name,Values=running" --query 'Reservations[].Instances[].[InstanceId,Tags[?Key==`Slot`]|[0].Value,PrivateIpAddress]' --output table   # nodos K3s y su slot
 aws ssm start-session --target <id-instancia>   # acceso sin SSH
 sudo k3s kubectl get nodes,pods -o wide
 sudo k3s kubectl get hpa,pdb

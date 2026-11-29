@@ -13,7 +13,7 @@ Despliegue automatizado de **Online Boutique** (e-commerce de microservicios) en
 | Componente original | Equivalente en AWS |
 |---|---|
 | Load balancer | Application Load Balancer (HTTP 80 → NodePort 30080) |
-| Dos servidores de aplicación | 3 EC2 `t3.medium` con K3s (etcd embebido), una por AZ; pods replicados |
+| Dos servidores de aplicación | 3 EC2 `t3.medium` con K3s (etcd embebido), una por AZ, cada una en su grupo de Auto Scaling que la reemplaza si muere; pods replicados |
 | Base de datos | Redis (almacén de carritos de Online Boutique) con persistencia AOF sobre Amazon EFS cifrado |
 | Solución de respaldos | AWS Backup (EFS, diario) + snapshots de etcd cada 12 h (copia a S3 con reintento, ver [`docs/RESPALDOS.md`](docs/RESPALDOS.md)) |
 
@@ -45,7 +45,7 @@ terraform apply
 
 Antes de iniciar, copiar `terraform/terraform.tfvars.example` a `terraform/terraform.tfvars` y completar `alerta_mail` y `nombre_bucket`. El nombre del bucket debe ser **único en todo S3** (se sugiere terminarlo con el ID de 12 dígitos de la cuenta). No hace falta crear buckets ni configurar SSH: no hay acceso SSH público a los nodos y se administra por SSM. Confirmar el plan antes de responder `yes` a `apply`.
 
-En `apply`, Terraform crea VPC, seguridad, EC2, EFS, ALB, logs, AWS Backup, SNS y CloudWatch. Las EC2 se configuran solas con `user_data`: instalan K3s, etiquetan su zona de disponibilidad, el nodo principal crea el bucket de snapshots de etcd con el rol de la instancia y aplica Online Boutique. Al final, una asociación de SSM (`aws_ssm_association.verificar_kubernetes`) espera 3 nodos `Ready`, las 2 réplicas del frontend y un HTTP 200 por el ALB. **No hay scripts que ejecutar a mano.**
+En `apply`, Terraform crea VPC, seguridad, EC2, EFS, ALB, logs, AWS Backup, SNS y CloudWatch. Las EC2 las crean tres grupos de Auto Scaling (uno por zona) y se configuran solas con `user_data`: instalan K3s, etiquetan su zona de disponibilidad, el nodo con `Slot=1` crea el clúster y, al final, el bucket de snapshots de etcd con el rol de la instancia; los demás se unen. Online Boutique se despliega cuando los tres nodos están listos. Si un nodo muere, su grupo lanza un reemplazo que se une solo. Al final, una asociación de SSM (`aws_ssm_association.verificar_kubernetes`) espera 3 nodos `Ready`, las 2 réplicas del frontend y un HTTP 200 por el ALB. **No hay scripts que ejecutar a mano.**
 
 **Estado local:** el archivo `terraform/terraform.tfstate` contiene secretos como el token de K3s. La carpeta del proyecto debe permanecer privada; no subir el archivo ni las copias `.backup` a Git, no borrarlo y no intercambiarlo entre cuentas. Para trabajo en equipo simultáneo resulta más seguro un estado remoto con bloqueo, pero la consigna no exige esa modalidad.
 
@@ -102,4 +102,4 @@ Los resultados generados o revisados con asistencia de IA fueron evaluados por e
 
 ## Nota de portabilidad y AWS Academy
 
-Terraform conserva estado local. El bucket de snapshots de etcd **no** lo crea el proveedor AWS: lo crea el `user_data` del nodo principal con AWS CLI y el rol de la instancia. Así se evita la consulta de Object Lock que la SCP de AWS Academy deniega, y `apply` no depende de PowerShell. La ruta `terraform apply` se probó en AWS Academy; las pruebas de carga, de falla de pod y de falla de instancia se ejecutaron y están documentadas en `docs/PRUEBAS.md`; la restauración de los respaldos no se probó.
+Terraform conserva estado local. El bucket de snapshots de etcd **no** lo crea el proveedor AWS: lo crea el `user_data` del nodo con `Slot=1` con AWS CLI y el rol de la instancia. Así se evita la consulta de Object Lock que la SCP de AWS Academy deniega, y `apply` no depende de PowerShell. La ruta `terraform apply` se probó en AWS Academy; las pruebas de carga, de falla de pod y de falla de instancia se ejecutaron y están documentadas en `docs/PRUEBAS.md`; la restauración de los respaldos no se probó.

@@ -59,14 +59,13 @@ module "compute" {
 
 # CONFIGURA LAS METRICAS, ALARMAS Y NOTIFICACIONES DE CLOUDWATCH Y SNS.
 module "monitoring" {
-  source                     = "./modules/monitoring"
-  nombre_proyecto            = var.nombre_proyecto
-  region                     = var.region
-  alerta_mail                = var.alerta_mail
-  alb_arn_suffix             = module.compute.alb_arn_suffix
-  target_group_suffix        = module.compute.target_group_suffix
-  instance_ids               = module.compute.instance_ids
-  log_group                  = module.logging.log_group_name
-  habilitar_recuperacion_ec2 = var.habilitar_recuperacion_ec2
+  source              = "./modules/monitoring"
+  nombre_proyecto     = var.nombre_proyecto
+  region              = var.region
+  alerta_mail         = var.alerta_mail
+  alb_arn_suffix      = module.compute.alb_arn_suffix
+  target_group_suffix = module.compute.target_group_suffix
+  asg_names           = module.compute.asg_names
+  log_group           = module.logging.log_group_name
 }
 

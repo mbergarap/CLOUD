@@ -4,10 +4,10 @@ resource "aws_ssm_association" "verificar_kubernetes" {
   association_name                 = "${var.nombre_proyecto}-verificar-kubernetes"
   wait_for_success_timeout_seconds = 3600
 
-  # EJECUTA LA VERIFICACION EN EL SERVIDOR PRINCIPAL.
+  # EJECUTA LA VERIFICACION EN EL NODO K3S CON SLOT 1, QUE ES EL QUE CREA EL CLUSTER Y DESPLIEGA LA TIENDA.
   targets {
-    key    = "InstanceIds"
-    values = [module.compute.instance_ids[0]]
+    key    = "tag:Slot"
+    values = ["1"]
   }
 
   # GENERA EL SCRIPT CON SALTOS DE LINEA LINUX.

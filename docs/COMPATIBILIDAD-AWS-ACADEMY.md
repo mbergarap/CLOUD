@@ -4,9 +4,9 @@ Esta variante se despliega con cuatro comandos Terraform, con estado local. Las 
 
 ## Restricciones conocidas
 
-- La politica SCP de AWS Academy denego `s3:GetBucketObjectLockConfiguration` cuando Terraform administraba el bucket de etcd. Por eso el bucket de snapshots no es un recurso `aws_s3_bucket`: lo crea el `user_data` del nodo principal con AWS CLI y el rol de la instancia. Esta ruta no necesita bucket de backend, porque usa estado local.
+- La politica SCP de AWS Academy denego `s3:GetBucketObjectLockConfiguration` cuando Terraform administraba el bucket de etcd. Por eso el bucket de snapshots no es un recurso `aws_s3_bucket`: lo crea el `user_data` del nodo con `Slot=1` con AWS CLI, al final del arranque y el rol de la instancia. Esta ruta no necesita bucket de backend, porque usa estado local.
 - La creacion de bucket S3 para logs de ALB con Terraform **no se habilita**.
-- La recuperacion automatica de EC2 se deja deshabilitada por defecto hasta validar cuotas y permisos.
+- La reposicion de nodos usa grupos de Auto Scaling (uno por zona, tamano fijo 1). Requiere que el rol de laboratorio permita crear el grupo, el launch template y consultar `ec2:DescribeInstances` desde los nodos. Debe verificarse con un despliegue real.
 - Los snapshots etcd locales se generan mediante K3s; una unidad/timer `systemd` intenta subirlos a S3 independientemente del arranque. La subida depende de `LabRole` y debe verificarse de verdad.
 - Las alarmas, los logs del agente y algunos recursos adicionales podrian estar limitados por las politicas de AWS Academy.
 

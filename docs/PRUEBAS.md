@@ -38,6 +38,8 @@ Observaciones: el HPA del frontend superó el 170 % de CPU sobre el objetivo del
 
 Detiene una EC2 (equivale a perder una AZ), mide HTTP y targets sanos cada 5 s, la vuelve a iniciar y genera un CSV con el detalle.
 
+> **Nota.** Las secciones 2.1 a 2.4 corresponden a la versión anterior, con instancias EC2 sueltas. Con los grupos de Auto Scaling el script elimina la instancia (en vez de detenerla), espera el nodo de reemplazo y mide cuánto tarda en volver a haber 3 targets sanos. Los resultados de esa versión están en la sección 2.5.
+
 Esta prueba se hizo tres veces. La primera encontró dos fallos de diseño, que se corrigieron antes de la segunda. La segunda mostró que la alarma no avisaba de la caída de un nodo; se corrigió y la tercera lo confirmó.
 
 ### 2.1 Primera ejecución (antes de corregir): fallida
@@ -96,7 +98,33 @@ Detalle en `pruebas/resultado-fallo-instancia-3-con-alarma.csv`.
 
 ![Target group con los 3 destinos en buen estado tras la recuperación](evidencias/alb-targets-healthy.png)
 
-**Limitación.** El corte inicial de hasta 90 s es el tiempo que tardan en sumarse la detección del ALB (intervalo de 30 s, 2 chequeos) y el reinicio de los frontends. Se podría acortar bajando el intervalo del health check del ALB; no se hizo para no modificar la infraestructura ya desplegada.
+**Limitación.** El corte inicial de hasta 90 s es el tiempo que tardan en sumarse la detección del ALB (intervalo de 30 s, 2 chequeos) y el reinicio de los frontends. En la versión con Auto Scaling se acortó el intervalo del health check y se cambió su ruta (sección 2.5).
+
+### 2.5 Versión con grupos de Auto Scaling
+
+El script termina la instancia elegida (no la detiene), mide HTTP y targets sanos cada 5 s durante 5 minutos y después espera hasta 25 minutos a que haya 3 targets sanos con el nodo de reemplazo. Se hicieron cinco ejecuciones, cambiando una sola cosa entre ellas:
+
+| # | Nodo eliminado | Configuración del health check del ALB | Disponibilidad | Mín. targets sanos | Recuperación a 3 sanos |
+|---|---|---|---|---|---|
+| 1 | Slot 2 | Intervalo 30 s, 3 fallos, ruta `/` | 61,3 % | 0 | 324 s |
+| 2 | Slot 1 (líder) | Intervalo 30 s, 3 fallos, ruta `/` | 61,3 % | 0 | 304 s |
+| 3 | Slot 2 | Intervalo 10 s, 2 fallos, ruta `/` | 50 % | 0 | 306 s |
+| 4 | Slot 2 | Intervalo 10 s, 2 fallos, ruta `/_healthz` | 97,3 % | 2 | 308 s |
+| 5 | Slot 1 (líder) | Intervalo 10 s, 2 fallos, ruta `/_healthz` | 67,7 % | 1 | 303 s |
+
+Cada ejecución son unas 31 a 37 consultas, así que los porcentajes son órdenes de magnitud y no estadística.
+
+**Lo que funciona en todas las ejecuciones.** El grupo de Auto Scaling lanza el reemplazo en la misma zona y este se une solo al clúster vivo, en unos 5 minutos y sin intervención. Se verificó en el nodo de reemplazo del Slot 1 (el líder): el log dice "YA EXISTE UN CLUSTER K3S: ESTE NODO SE UNE A EL", el clúster queda con 3 nodos `Ready`, el `Deployment frontend` conserva su fecha de creación original (la tienda no se vuelve a aplicar) y los 6 HPA conservan sus réplicas. El script de limpieza elimina el nodo muerto del clúster (log: "SE ELIMINA DEL CLUSTER EL NODO ..., CUYA INSTANCIA YA NO EXISTE"), y el miembro de etcd se retira solo, sin que haga falta el paso de respaldo. Las alarmas por grupo (`cpu`, `memoria`, `disco`) pasaron a `OK`, y las de caída (`targets-sanos-bajos`, `targets-inactivos`, `5xx-balanceador`) se dispararon y avisaron por correo (llegaron 3 correos entre las 15:21 y las 15:22 en la prueba del Slot 1) y volvieron a `OK` al recuperarse.
+
+**Hallazgo 1: un health check profundo convierte un backend caído en caída total.** Con la ruta `/` (la página completa, que consulta todos los backends por gRPC), los dos nodos vivos también fallaban el chequeo mientras Kubernetes seguía enviando peticiones a los pods del nodo caído, y el ALB quedaba con 0 targets sanos. Acortar el intervalo sin cambiar la ruta empeoró el resultado (ejecución 3: 50 %), porque el ALB retiraba antes a los nodos vivos. Con `/_healthz` (el frontend responde sin consultar backends) el ALB retira solo el nodo caído, en unos 20 s, y no baja de 2 targets sanos.
+
+**Hallazgo 2: el tiempo restante depende de qué pods corrían en el nodo caído.** En la ejecución 5, `redis-cart`, un `cartservice` y un `frontend` estaban en el nodo eliminado. Los pods nuevos se crearon unos 150 s después de la caída, y los errores 500 terminan en el segundo 146. `redis-cart` tiene una sola réplica, con persistencia en EFS, así que sin él el carrito falla y la página `/` también. Esos 150 s son el tiempo hasta que Kubernetes marca el nodo `NotReady` (unos 40 s), más hasta 60 s hasta que la limpieza elimina el nodo y libera sus pods, más el arranque del pod. En la ejecución 4 `redis-cart` casi seguro estaba en otro nodo (no se registró su ubicación), y por eso dio 97,3 %.
+
+**Limitación conocida.** Si el nodo que cae aloja a `redis-cart`, el carrito queda caído unos 2 o 3 minutos. Se podría acortar con parámetros de K3s más agresivos (`node-monitor-grace-period`, frecuencia de la limpieza), que afectan al launch template y exigirían reemplazar los nodos, o replicando Redis, lo que cambia la arquitectura. No se hizo; la mejora conseguida con `/_healthz` evita la caída total del sitio.
+
+**Cambios hechos a partir de estas pruebas** (`terraform apply`, 5 recursos modificados, 0 destruidos): health check del ALB con intervalo 10 s, 2 fallos y ruta `/_healthz`, y `fuera-de-servicio-{1..3}` con un solo período de evaluación.
+
+La alarma `fuera-de-servicio-2` no se había disparado en la ejecución 1 porque el grupo reemplazó la instancia antes de completar los dos períodos de un minuto; por eso se bajó a uno.
 
 ## 3. Falla de un pod
 
@@ -157,7 +185,9 @@ Resultado del tercer intento (83 recursos creados, 0 errores; antes se habían d
 | Liveness del frontend no detectaba la página colgada | Sitio caído tras perder un nodo | Corregido en `kubernetes/app.yaml` |
 | Microservicios concentrados en un solo nodo | Un nodo caído tira casi toda la tienda | Corregido: `primary.sh.tftpl` espera a los 3 nodos y a sus etiquetas de zona antes de aplicar `app.yaml` (verificado en el despliegue desde cero, sección 5) |
 | La alarma de targets no avisaba al perder un nodo | Caída de un nodo sin notificación | Corregido: umbral `< 3` en `targets-sanos-bajos`, verificado con correo real |
-| Corte de hasta 90 s al caer un nodo | Errores visibles breves (3 de 44 consultas en la última prueba) | Documentado; mejorable ajustando el health check |
+| Corte de hasta 90 s al caer un nodo | Errores visibles breves (3 de 44 consultas en la última prueba) | Mejorado en la versión con Auto Scaling (sección 2.5) |
 | La descarga de K3s fallaba una vez y dejaba un nodo sin cluster | Despliegue desde cero incompleto | Corregido: hasta 8 reintentos en el arranque |
 | Un `nombre_bucket` ya usado en otra cuenta abortaba el arranque antes de desplegar la tienda | Tienda sin desplegar | Corregido: el paso del bucket se hace al final (verificado en el cuarto intento) |
 | `terraform apply` terminó unos minutos antes de que la tienda respondiera (una de las dos veces que se vio) | 502 breve tras el apply | No reproducible siempre; documentado, comprobar HTTP 200 |
+| Health check `/` del ALB (profundo) dejaba el sitio sin targets sanos al caer un nodo | Caída total de 1 a 2 minutos (50 a 61 % de disponibilidad) | Corregido: ruta `/_healthz`, intervalo 10 s, 2 fallos (sección 2.5) |
+| `redis-cart` tiene una sola réplica | Si cae su nodo, el carrito falla 2 a 3 minutos (67,7 % en la ejecución 5) | Documentado como limitación conocida (sección 2.5) |

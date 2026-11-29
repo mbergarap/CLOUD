@@ -21,7 +21,7 @@ locals {
   acciones = [aws_sns_topic.alertas.arn]
 }
 
-# MONITOREO DE INSTANCIAS EC2
+# MONITOREO DE LOS NODOS K3S (UN GRUPO DE AUTO SCALING POR NODO)
 
 # GENERA UNA ALERTA CUANDO LA CPU SUPERA EL 80 % DURANTE 10 MINUTOS.
 resource "aws_cloudwatch_metric_alarm" "cpu" {
@@ -35,7 +35,7 @@ resource "aws_cloudwatch_metric_alarm" "cpu" {
   period              = 300
   statistic           = "Average"
   threshold           = 80
-  dimensions          = { InstanceId = var.instance_ids[count.index] }
+  dimensions          = { AutoScalingGroupName = var.asg_names[count.index] }
   treat_missing_data  = "missing"
   alarm_actions       = local.acciones
 }
@@ -52,7 +52,7 @@ resource "aws_cloudwatch_metric_alarm" "memoria" {
   period              = 300
   statistic           = "Average"
   threshold           = 85
-  dimensions          = { InstanceId = var.instance_ids[count.index] }
+  dimensions          = { AutoScalingGroupName = var.asg_names[count.index] }
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.acciones
 }
@@ -69,33 +69,27 @@ resource "aws_cloudwatch_metric_alarm" "disco" {
   period              = 300
   statistic           = "Average"
   threshold           = 85
-  dimensions = {
-    InstanceId = var.instance_ids[count.index]
-    path       = "/"
-    device     = "nvme0n1p1"
-    fstype     = "xfs"
-  }
-  treat_missing_data = "notBreaching"
-  alarm_actions      = local.acciones
+  dimensions          = { AutoScalingGroupName = var.asg_names[count.index] }
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.acciones
 }
 
-# DETECTA FALLOS DEL HOST Y HABILITA LA RECUPERACION AUTOMATICA DE EC2 CUANDO CORRESPONDE.
-resource "aws_cloudwatch_metric_alarm" "recuperacion" {
+# GENERA UNA ALERTA CUANDO UN GRUPO DE AUTO SCALING QUEDA SIN SU NODO K3S EN SERVICIO.
+# EL GRUPO LANZA SOLO UN NODO DE REEMPLAZO, ASI QUE LA ALERTA AVISA DE LA PERDIDA Y DE LA RECUPERACION.
+resource "aws_cloudwatch_metric_alarm" "fuera_de_servicio" {
   count               = 3
-  alarm_name          = "${var.nombre_proyecto}-recuperacion-${count.index + 1}"
-  alarm_description   = "Fallo de hardware del host: recupera la instancia automaticamente"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 2
-  metric_name         = "StatusCheckFailed_System"
-  namespace           = "AWS/EC2"
+  alarm_name          = "${var.nombre_proyecto}-fuera-de-servicio-${count.index + 1}"
+  alarm_description   = "El nodo K3s de la zona ${count.index + 1} no esta en servicio: el grupo de Auto Scaling lo reemplaza"
+  comparison_operator = "LessThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "GroupInServiceInstances"
+  namespace           = "AWS/AutoScaling"
   period              = 60
-  statistic           = "Maximum"
-  threshold           = 0
-  dimensions          = { InstanceId = var.instance_ids[count.index] }
-  treat_missing_data  = "missing"
-  alarm_actions = var.habilitar_recuperacion_ec2 ? concat(
-    ["arn:aws:automate:${var.region}:ec2:recover"], local.acciones
-  ) : local.acciones
+  statistic           = "Minimum"
+  threshold           = 1
+  dimensions          = { AutoScalingGroupName = var.asg_names[count.index] }
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.acciones
 }
 
 # MONITOREO DEL BALANCEADOR ALB
@@ -233,7 +227,7 @@ resource "aws_cloudwatch_dashboard" "principal" {
           region  = var.region
           stat    = "Average"
           period  = 60
-          metrics = [for id in var.instance_ids : ["AWS/EC2", "CPUUtilization", "InstanceId", id]]
+          metrics = [for nombre in var.asg_names : ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", nombre]]
         }
       },
       {
@@ -243,7 +237,7 @@ resource "aws_cloudwatch_dashboard" "principal" {
           region  = var.region
           stat    = "Average"
           period  = 60
-          metrics = [for id in var.instance_ids : ["CWAgent", "mem_used_percent", "InstanceId", id]]
+          metrics = [for nombre in var.asg_names : ["CWAgent", "mem_used_percent", "AutoScalingGroupName", nombre]]
         }
       },
       {

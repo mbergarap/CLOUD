@@ -8,10 +8,10 @@ output "url_online_boutique" {
   ]
 }
 
-# MUESTRA LOS IDENTIFICADORES DE LAS INSTANCIAS EC2 DEL CLÚSTER K3S.
-output "instancias_k3s" {
-  description = "Identificadores de las tres instancias EC2."
-  value       = module.compute.instance_ids
+# MUESTRA LOS GRUPOS DE AUTO SCALING QUE MANTIENEN LOS TRES NODOS K3S.
+output "grupos_autoscaling" {
+  description = "Grupos de Auto Scaling de los nodos K3s (uno por zona)."
+  value       = module.compute.asg_names
 }
 
 # MUESTRA EL IDENTIFICADOR DEL SISTEMA DE ARCHIVOS.

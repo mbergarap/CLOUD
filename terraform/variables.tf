@@ -74,13 +74,6 @@ variable "dias_retencion_logs" {
   }
 }
 
-# DEFINE SI SE HABILITA LA RECUPERACIÓN AUTOMÁTICA DE LAS INSTANCIAS EC2.
-variable "habilitar_recuperacion_ec2" {
-  description = "Alarma que recupera automaticamente una instancia ante fallo."
-  type        = bool
-  default     = false
-}
-
 # DEFINE EL NOMBRE DEL BUCKET S3 PARA LOS RESPALDOS.
 variable "nombre_bucket" {
   description = "Nombre del bucket S3 para los snapshots."
